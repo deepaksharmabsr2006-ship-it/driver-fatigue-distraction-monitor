@@ -135,12 +135,12 @@
             const gain = audioCtx.createGain();
             osc.type = "sine";
             osc.frequency.value = status === "Microsleep" ? 1040 : (status === "Drowsy" ? 880 : 660);
-            gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+            gain.gain.setValueAtTime(0.55, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.48);
             osc.connect(gain);
             gain.connect(audioCtx.destination);
             osc.start();
-            osc.stop(audioCtx.currentTime + 0.36);
+            osc.stop(audioCtx.currentTime + 0.49);
         } catch (_) {}
     }
 
@@ -315,11 +315,11 @@
                 if (busy || !isRunning || vid.videoWidth === 0) return;
                 busy = true;
                 try {
-                    const scale = Math.min(1, 640 / vid.videoWidth);
+                    const scale = Math.min(1, 480 / vid.videoWidth);
                     canvas.width = Math.round(vid.videoWidth * scale);
                     canvas.height = Math.round(vid.videoHeight * scale);
                     ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-                    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
+                    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.6));
                     if (!blob) throw new Error("The browser could not prepare a camera frame.");
 
                     const fd = new FormData();
@@ -343,7 +343,7 @@
                 } finally {
                     busy = false;
                 }
-            }, 150);
+            }, 200);
         } catch (err) {
             stopBrowserStream();
             setRunningButtons(false);
