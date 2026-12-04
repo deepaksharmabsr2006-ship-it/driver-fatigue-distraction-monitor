@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Driver Fatigue &amp; Distraction Safety Monitor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+    <!-- ==================== COLLAPSIBLE SIDEBAR ==================== -->
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <span class="brand-icon">🛡️</span>
+            <div class="brand-text">
+                <h1>SafeDrive AI</h1>
+                <span>Driver Safety Monitor</span>
+            </div>
+            <button class="collapse-btn" id="collapseBtn" title="Collapse / Expand Sidebar">◀</button>
+        </div>
+
+        <nav class="sidebar-nav">
+            <button class="nav-btn active" data-page="monitoring" title="Main Monitoring">
+                <span class="nav-icon">🏠</span>
+                <span class="nav-label">Main Monitoring</span>
+            </button>
+            <button class="nav-btn" data-page="live_camera" title="Live Camera & Detection">
+                <span class="nav-icon">📷</span>
+                <span class="nav-label">Live Camera &amp; Detection</span>
+            </button>
+            <button class="nav-btn" data-page="settings" title="Detection Settings">
+                <span class="nav-icon">⚙️</span>
+                <span class="nav-label">Detection Settings</span>
+            </button>
+            <button class="nav-btn" data-page="event_logs" title="Event Logs">
+                <span class="nav-icon">📋</span>
+                <span class="nav-label">Event Logs</span>
+            </button>
+            <button class="nav-btn" data-page="session_summary" title="Session Summary">
+                <span class="nav-icon">📊</span>
+                <span class="nav-label">Session Summary</span>
+            </button>
+            <button class="nav-btn" data-page="model_info" title="Model & Dataset Information">
+                <span class="nav-icon">🧠</span>
+                <span class="nav-label">Model &amp; Dataset Info</span>
+            </button>
+            <button class="nav-btn" data-page="about" title="About Project">
+                <span class="nav-icon">ℹ️</span>
+                <span class="nav-label">About Project</span>
+            </button>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="sidebar-status-pill" id="sidebarStatusPill">● Stopped</div>
+            <button class="theme-btn" id="themeToggleBtn" title="Toggle Light / Dark Mode">
+                <span id="themeIcon">🌙</span>
+                <span class="theme-text" id="themeText">Dark Mode</span>
+            </button>
+        </div>
+    </aside>
+
+    <!-- ==================== MAIN CONTENT AREA ==================== -->
+    <div class="main-area">
+        <header class="topbar">
+            <div class="topbar-title">
+                <h2 id="pageTitle">Main Monitoring Window</h2>
+                <p id="pageSub">Real-time webcam fatigue, microsleep, yawning, and head-pose distraction detection</p>
+            </div>
+            <div class="topbar-right">
+                <span class="clock-text" id="topClock">--:--:--</span>
+            </div>
+        </header>
+
+        <main class="content-scroll">
+
+            <!-- ========== PAGE 1: MAIN MONITORING WINDOW ========== -->
+            <section class="page active" id="page-monitoring">
+                <div class="card control-bar">
+                    <div class="control-group">
+                        <label for="captureModeSelect"><strong>Source:</strong></label>
+                        <select id="captureModeSelect">
+                            <option value="local_camera">Local Laptop Webcam (OpenCV)</option>
+                            <option value="browser_camera">Browser Webcam (For Cloud Deployment)</option>
+                        </select>
+                        <select id="cameraIndexSelect"></select>
+                        <button class="btn btn-secondary" id="refreshCamsBtn">🔄 Refresh Cameras</button>
+                    </div>
+                    <div class="control-group">
+                        <button class="btn btn-secondary" id="testAlarmBtn">🔔 Test Alarm</button>
+                        <button class="btn btn-primary" id="startBtn">▶ Start Monitoring</button>
+                        <button class="btn btn-danger" id="stopBtn" disabled>■ Stop Monitoring</button>
+                    </div>
+                </div>
+
+                <div class="status-banner" id="statusBanner">
+                    <span class="status-badge" id="statusBadge">STOPPED</span>
+                    <div class="status-banner-info">
+                        <h3 id="statusTitle">Driver Status: Stopped</h3>
+                        <p id="statusReason">Select a camera source and click Start Monitoring to begin real-time detection.</p>
+                    </div>
+                    <span class="status-engine" id="statusEngine">Engine: Rule-Based Baseline</span>
+                </div>
+
+                <div class="monitor-grid">
+                    <!-- Left: Video Feed + Video Upload Analyzer -->
+                    <div>
+                        <div class="card">
+                            <div class="card-header">
+                                <span class="card-title">Live Webcam &amp; MediaPipe Facial Landmarks</span>
+                                <span class="muted" id="mainFpsBadge">FPS: 0.0</span>
+                            </div>
+                            <div class="video-box">
+                                <img id="mainVideoImg" alt="Live Driver Feed">
+                                <div class="video-placeholder" id="mainVideoPlaceholder">
+                                    Camera feed inactive.<br>
+                                    Click <strong>Start Monitoring</strong> to open your webcam.
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <span class="card-title">Analyze Recorded Video Clip (MP4 / AVI / MOV)</span>
+                                <span class="muted" id="videoAnalyzeStatus"></span>
+                            </div>
+                            <div class="control-group">
+                                <input type="file" id="videoUploadInput" accept=".mp4,.avi,.mov,.mkv">
+                                <button class="btn btn-secondary" id="analyzeVideoBtn">🎬 Analyze Video File</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Real-Time KPIs + Recent Events -->
+                    <div>
+                        <div class="kpi-grid">
+                            <div class="kpi-card">
+                                <div class="kpi-title">EAR (Eye Aspect Ratio)</div>
+                                <div class="kpi-val" id="kpiEar">--</div>
+                                <div class="kpi-sub" id="kpiEarSub">Left: -- | Right: --</div>
+                            </div>
+                            <div class="kpi-card">
+                                <div class="kpi-title">MAR (Mouth Aspect Ratio)</div>
+                                <div class="kpi-val" id="kpiMar">--</div>
+                                <div class="kpi-sub" id="kpiMarSub">Yawns: 0</div>
+                            </div>
+                            <div class="kpi-card">
+                                <div class="kpi-title">Head Pose (Yaw / Pitch)</div>
+                                <div class="kpi-val" id="kpiPose">--</div>
+                                <div class="kpi-sub" id="kpiRollSub">Roll: --</div>
+                            </div>
+                            <div class="kpi-card">
+                                <div class="kpi-title">Processing FPS / PERCLOS</div>
+                                <div class="kpi-val" id="kpiFps">--</div>
+                                <div class="kpi-sub" id="kpiPerclosSub">PERCLOS: --</div>
+                            </div>
+                            <div class="kpi-card">
+                                <div class="kpi-title">Session Duration</div>
+                                <div class="kpi-val" id="kpiDuration">00:00:00</div>
+                                <div class="kpi-sub" id="kpiBlinksSub">Blinks: 0</div>
+                            </div>
+                            <div class="kpi-card">
+                                <div class="kpi-title">Total Safety Events</div>
+                                <div class="kpi-val" id="kpiEvents">0</div>
+                                <div class="kpi-sub" id="kpiEventsSub">Microsleep: 0 | Drowsy: 0</div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <span class="card-title">Recent Session Alerts</span>
+                            </div>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Time</th>
+                                            <th>Event</th>
+                                            <th>Severity</th>
+                                            <th>Details</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="recentEventsBody">
+                                        <tr><td colspan="4" class="muted">No events recorded in current session.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========== PAGE 2: LIVE CAMERA & DETECTION ========== -->
+            <section class="page" id="page-live_camera">
+                <div class="card control-bar">
+                    <div class="control-group">
+                        <label><input type="checkbox" id="chkMesh" checked> Face Mesh &amp; Oval</label>
+                        <label><input type="checkbox" id="chkContours" checked> Eye &amp; Mouth Contours</label>
+                        <label><input type="checkbox" id="chkPose" checked> Head Pose Vector</label>
+                    </div>
+                    <div class="control-group">
+                        <button class="btn btn-primary" id="liveStartBtn">▶ Start Monitoring</button>
+                        <button class="btn btn-danger" id="liveStopBtn" disabled>■ Stop Monitoring</button>
+                    </div>
+                </div>
+
+                <div class="monitor-grid">
+                    <div class="card">
+                        <div class="video-box" style="min-height: 440px;">
+                            <img id="liveVideoImg" alt="Expanded Live Camera Feed">
+                            <div class="video-placeholder" id="liveVideoPlaceholder">
+                                Live Camera &amp; Detection ready.<br>Click <strong>Start Monitoring</strong> to open feed.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <span class="card-title">Real-Time Feature Telemetry</span>
+                        </div>
+                        <p id="liveFaceStatus">Face Detected: No</p>
+                        <p id="liveDriverState" style="font-weight:700; margin: 6px 0 14px;">State: Stopped</p>
+
+                        <div class="bar-group">
+                            <div class="bar-label"><span>EAR (Eye Aspect Ratio)</span><strong id="liveEarVal">0.000</strong></div>
+                            <div class="bar-track"><div class="bar-fill" id="liveEarBar"></div></div>
+                        </div>
+                        <div class="bar-group">
+                            <div class="bar-label"><span>MAR (Mouth Aspect Ratio)</span><strong id="liveMarVal">0.000</strong></div>
+                            <div class="bar-track"><div class="bar-fill" id="liveMarBar"></div></div>
+                        </div>
+                        <div class="bar-group">
+                            <div class="bar-label"><span>PERCLOS (% Eye Closure)</span><strong id="livePerclosVal">0.0%</strong></div>
+                            <div class="bar-track"><div class="bar-fill" id="livePerclosBar"></div></div>
+                        </div>
+
+                        <hr style="border:none; border-top:1px solid var(--border); margin: 14px 0;">
+                        <div class="card-title" style="margin-bottom:8px;">Temporal Timers &amp; Head Pose</div>
+                        <p id="livePoseLine" class="muted">Yaw: 0.0° | Pitch: 0.0° | Roll: 0.0° | FPS: 0.0</p>
+                        <p id="liveClosedStreak" style="margin-top:6px;">Eye Closure Duration: 0.00 s</p>
+                        <p id="liveYawnStreak">Yawn Duration: 0.00 s</p>
+                        <p id="liveDistStreak">Distraction Duration: 0.00 s</p>
+                        <p id="liveBlinkLine">Blinks: 0 (0/min) | Prolonged Closures: 0</p>
+
+                        <hr style="border:none; border-top:1px solid var(--border); margin: 14px 0;">
+                        <div class="card-title" style="margin-bottom:6px;">ML Classifier Status</div>
+                        <p id="liveMlMode">Mode: Rule-Based Baseline</p>
+                        <p id="liveMlProbs" class="muted" style="margin-top:4px;">No trained ML model active.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========== PAGE 3: DETECTION SETTINGS ========== -->
+            <section class="page" id="page-settings">
+                <form id="settingsForm">
+                    <div class="settings-grid">
+                        <div class="card">
+                            <div class="card-header"><span class="card-title">Eye Closure, Blink &amp; Microsleep</span></div>
+                            <div class="form-row"><label>EAR Closed Threshold</label><input type="number" step="0.01" min="0.10" max="0.40" id="set_ear_threshold"></div>
+                            <div class="form-row"><label>Max Normal Blink (sec)</label><input type="number" step="0.05" min="0.10" max="0.80" id="set_blink_max_sec"></div>
+                            <div class="form-row"><label>Prolonged Closure (sec)</label><input type="number" step="0.05" min="0.40" max="3.00" id="set_prolonged_closure_sec"></div>
+                            <div class="form-row"><label>Microsleep Duration (sec)</label><input type="number" step="0.10" min="0.80" max="5.00" id="set_microsleep_sec"></div>
+                            <div class="form-row"><label>PERCLOS Window (sec)</label><input type="number" step="1.0" min="3.0" max="60.0" id="set_perclos_window_sec"></div>
+                            <div class="form-row"><label>PERCLOS Drowsy Threshold</label><input type="number" step="0.05" min="0.15" max="0.85" id="set_perclos_drowsy_threshold"></div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header"><span class="card-title">Yawning &amp; Head-Pose Distraction</span></div>
+                            <div class="form-row"><label>MAR Yawn Threshold</label><input type="number" step="0.02" min="0.25" max="0.90" id="set_mar_threshold"></div>
+                            <div class="form-row"><label>Minimum Yawn Duration (sec)</label><input type="number" step="0.10" min="0.30" max="3.00" id="set_yawn_min_sec"></div>
+                            <div class="form-row"><label>Head Yaw Threshold (± deg)</label><input type="number" step="1.0" min="10" max="60" id="set_yaw_threshold_deg"></div>
+                            <div class="form-row"><label>Head Pitch Down (deg)</label><input type="number" step="1.0" min="8" max="45" id="set_pitch_down_threshold_deg"></div>
+                            <div class="form-row"><label>Head Pitch Up (deg)</label><input type="number" step="1.0" min="8" max="45" id="set_pitch_up_threshold_deg"></div>
+                            <div class="form-row"><label>Distraction Min Duration (sec)</label><input type="number" step="0.10" min="0.50" max="5.00" id="set_distraction_min_sec"></div>
+                            <div class="form-row"><label>Missing Face Duration (sec)</label><input type="number" step="0.10" min="0.50" max="6.00" id="set_missing_face_distraction_sec"></div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header"><span class="card-title">Camera, Audio &amp; ML Engine</span></div>
+                            <div class="form-row"><label>Default Camera Index</label><input type="number" step="1" min="0" max="10" id="set_camera_index"></div>
+                            <div class="form-row">
+                                <label>Capture Resolution</label>
+                                <select id="set_resolution">
+                                    <option value="640x480">640 x 480</option>
+                                    <option value="1280x720">1280 x 720</option>
+                                </select>
+                            </div>
+                            <div class="form-row"><label>Mirror Webcam Horizontally</label><input type="checkbox" id="set_mirror_camera"></div>
+                            <div class="form-row"><label>Enable Audio Warning Alarms</label><input type="checkbox" id="set_audio_alerts_enabled"></div>
+                            <div class="form-row"><label>Alert Cooldown (sec)</label><input type="number" step="0.5" min="0.5" max="15.0" id="set_alert_cooldown_sec"></div>
+                            <div class="form-row"><label>Use Trained ML Model if Available</label><input type="checkbox" id="set_use_ml_if_available"></div>
+                        </div>
+                    </div>
+
+                    <div class="card control-bar">
+                        <span class="muted" id="settingsMsg"></span>
+                        <div class="control-group">
+                            <button type="button" class="btn btn-secondary" id="resetSettingsBtn">Reset to Defaults</button>
+                            <button type="submit" class="btn btn-primary">Save Settings</button>
+                        </div>
+                    </div>
+                </form>
+            </section>
+
+            <!-- ========== PAGE 4: EVENT LOGS ========== -->
+            <section class="page" id="page-event_logs">
+                <div class="card control-bar">
+                    <div class="control-group">
+                        <label>Type:</label>
+                        <select id="filterEventType">
+                            <option value="ALL">ALL</option>
+                            <option value="Microsleep">Microsleep</option>
+                            <option value="Drowsiness">Drowsiness</option>
+                            <option value="Yawning">Yawning</option>
+                            <option value="Distraction">Distraction</option>
+                        </select>
+                        <label>Severity:</label>
+                        <select id="filterSeverity">
+                            <option value="ALL">ALL</option>
+                            <option value="CRITICAL">CRITICAL</option>
+                            <option value="HIGH">HIGH</option>
+                            <option value="MEDIUM">MEDIUM</option>
+                            <option value="LOW">LOW</option>
+                        </select>
+                        <span class="muted" id="eventsCountLbl">0 events</span>
+                    </div>
+                    <div class="control-group">
+                        <button class="btn btn-secondary" id="refreshLogsBtn">🔄 Refresh</button>
+                        <a class="btn btn-primary" href="/api/events/export">💾 Export CSV</a>
+                        <button class="btn btn-danger" id="clearLogsBtn">🗑 Clear Logs</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Timestamp</th>
+                                    <th>Session ID</th>
+                                    <th>Event Type</th>
+                                    <th>Severity</th>
+                                    <th>EAR</th>
+                                    <th>MAR</th>
+                                    <th>Yaw / Pitch</th>
+                                    <th>Description</th>
+                                </tr>
+                            </thead>
+                            <tbody id="eventLogsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========== PAGE 5: SESSION SUMMARY ========== -->
+            <section class="page" id="page-session_summary">
+                <div class="card control-bar">
+                    <div class="control-group" style="flex:1;">
+                        <label>Session:</label>
+                        <select id="sessionSelect" style="min-width: 280px;"></select>
+                        <button class="btn btn-secondary" id="refreshSessionsBtn">🔄 Refresh</button>
+                    </div>
+                    <div class="control-group">
+                        <a class="btn btn-secondary" id="dlTxtBtn" href="#">📄 Download TXT</a>
+                        <a class="btn btn-secondary" id="dlCsvBtn" href="#">📊 Download CSV</a>
+                        <a class="btn btn-primary" id="dlJsonBtn" href="#">📦 Download JSON</a>
+                    </div>
+                </div>
+
+                <div class="kpi-grid-3">
+                    <div class="kpi-card"><div class="kpi-title">Session Duration</div><div class="kpi-val" id="sumDuration">--</div><div class="kpi-sub" id="sumBlinks">--</div></div>
+                    <div class="kpi-card"><div class="kpi-title">Drowsiness Events</div><div class="kpi-val" id="sumDrowsy">--</div></div>
+                    <div class="kpi-card"><div class="kpi-title">Microsleep Events</div><div class="kpi-val" id="sumMicrosleep">--</div></div>
+                    <div class="kpi-card"><div class="kpi-title">Yawning Events</div><div class="kpi-val" id="sumYawn">--</div></div>
+                    <div class="kpi-card"><div class="kpi-title">Distraction Events</div><div class="kpi-val" id="sumDistract">--</div></div>
+                    <div class="kpi-card"><div class="kpi-title">Average FPS</div><div class="kpi-val" id="sumFps">--</div></div>
+                </div>
+
+                <div class="card">
+                    <p id="sumMeta">No completed monitoring sessions recorded yet.</p>
+                    <p id="sumPath" class="muted" style="margin-top:4px;"></p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><span class="card-title">Recorded Event History for Session</span></div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr><th>Timestamp</th><th>Event Type</th><th>Severity</th><th>EAR</th><th>MAR</th><th>Description</th></tr>
+                            </thead>
+                            <tbody id="sessionEventsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========== PAGE 6: MODEL & DATASET INFO ========== -->
+            <section class="page" id="page-model_info">
+                <div class="card">
+                    <div class="card-header">
+                        <span class="card-title">Model &amp; Detection Baseline Status</span>
+                        <button class="btn btn-secondary" id="refreshMlBtn">🔄 Refresh</button>
+                    </div>
+                    <p id="mlLandmarkerStatus"></p>
+                    <p id="mlModelStatus" style="font-weight:700; margin-top:6px;"></p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><span class="card-title">Datasets &amp; Video Feature Extraction</span></div>
+                    <p id="mlDatasetStatus" style="line-height:1.6;"></p>
+                    <div class="control-group" style="margin-top:12px;">
+                        <input type="text" id="extractFolderInput" placeholder="data/raw/my_dataset" style="min-width:260px;">
+                        <button class="btn btn-secondary" id="extractFeaturesBtn">📂 Extract Features from Video Folder</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><span class="card-title">Train &amp; Evaluate Classifier (Random Forest / SVM)</span></div>
+                    <div class="control-group" style="margin-bottom:10px;">
+                        <select id="mlAlgoSelect">
+                            <option value="rf">Random Forest (Balanced)</option>
+                            <option value="svm">SVM (RBF Kernel + StandardScaler)</option>
+                        </select>
+                        <button class="btn btn-primary" id="trainMlBtn">🧠 Train &amp; Evaluate on Processed Dataset</button>
+                        <span class="muted" id="mlTrainMsg"></span>
+                    </div>
+                    <pre class="metrics-pre" id="mlMetricsBox">Loading...</pre>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><span class="card-title">Dataset Integration Instructions</span></div>
+                    <p class="muted" style="line-height:1.7;">
+                        1. Place labeled MP4/AVI video clips (at least 4s long) in a folder under <code>data/raw/&lt;name&gt;/</code>
+                           using filename prefixes: <code>alert_01.mp4</code>, <code>drowsy_01.mp4</code>, <code>distracted_01.mp4</code>.<br>
+                        2. Enter the folder path above and click <strong>Extract Features from Video Folder</strong> to write
+                           <code>*_features.npy</code> and <code>*_labels.csv</code> into <code>data/processed/</code>.<br>
+                        3. Benchmark dataset loaders for Kaggle DMS and tyty28 DMD are also included in <code>src/dataset.py</code>.<br>
+                        4. Click <strong>Train &amp; Evaluate</strong> — evaluation metrics are shown strictly after real held-out evaluation.
+                    </p>
+                </div>
+            </section>
+
+            <!-- ========== PAGE 7: ABOUT PROJECT ========== -->
+            <section class="page" id="page-about">
+                <div class="navy-card">
+                    <h2>Driver Fatigue &amp; Distraction Safety Monitor</h2>
+                    <p>
+                        Localhost-hosted and cloud-deployable Python computer vision safety system using Flask, OpenCV,
+                        MediaPipe FaceLandmarker, NumPy, Scikit-Learn, SQLite, and Pygame.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><span class="card-title">Biometric Feature Calculations</span></div>
+                    <p style="line-height:1.7;">
+                        • <strong>Eye Aspect Ratio (EAR)</strong>: Computed from 6 MediaPipe landmarks per eye to measure eyelid aperture.<br>
+                        • <strong>Mouth Aspect Ratio (MAR)</strong>: Computed from 3 vertical inner-lip pairs over mouth corner width to detect yawning.<br>
+                        • <strong>3D Head Pose (Yaw, Pitch, Roll)</strong>: Computed per frame via OpenCV <code>solvePnP</code> and <code>RQDecomp3x3</code>.<br>
+                        • <strong>PERCLOS</strong>: Rolling percentage of frames with eye closure below the configured EAR threshold.
+                    </p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><span class="card-title">Blink-Safe Temporal Detection Logic</span></div>
+                    <p style="line-height:1.7;">
+                        • Brief eye closures shorter than <strong>Max Normal Blink</strong> (0.35s) increment blink count without triggering drowsiness.<br>
+                        • Sustained eye closure triggers <strong>Drowsiness</strong> (0.85s+) and escalates to <strong>CRITICAL Microsleep</strong> (1.50s+).<br>
+                        • Sustained mouth opening triggers <strong>Yawning</strong>; sustained off-road head orientation or missing face triggers <strong>Distraction</strong>.
+                    </p>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- Hidden elements used only in Browser Webcam Mode (for deployed/cloud usage) -->
+    <video id="browserCamVideo" autoplay playsinline muted style="display:none;"></video>
+    <canvas id="browserCamCanvas" style="display:none;"></canvas>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

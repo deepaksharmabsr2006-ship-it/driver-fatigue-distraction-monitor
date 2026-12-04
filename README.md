@@ -1,61 +1,31 @@
-# Driver Fatigue & Distraction Safety Monitor
+﻿# Driver Fatigue & Distraction Safety Monitor
 
-A **localhost-hosted and cloud-deployable Python + Flask AI Web Application** using **OpenCV**, **MediaPipe FaceLandmarker**, **NumPy**, **Scikit-Learn**, **SQLite**, and **Pygame**.
+A student prototype for exploring fatigue and distraction detection with facial landmarks. It includes a Windows desktop app for on-device monitoring and a browser-based web demo for sharing.
 
-Runs cleanly on `http://127.0.0.1:5000` with real laptop webcam capture (`OpenCV`), AND supports **Browser Webcam (`getUserMedia`)** + **Video File Upload Analysis** for remote cloud deployments (Render, Railway, Docker, Heroku).
+## Share the web demo with Render
 
----
+The Flask app is in `web/`. The repository-level `render.yaml` creates a Docker web service from that folder.
 
-## Key Features
+1. In Render, create a Blueprint from this GitHub repository.
+2. When prompted, set a strong, unique `AUTH_PASSWORD`. The login username is `driver-demo-119`.
+3. Apply the Blueprint and wait for the `/health` check to pass.
+4. Share the Render URL and login details only with people who should use the demo.
 
-- **Dual Capture Modes**:
-  - **Local Laptop Webcam (OpenCV MJPEG Stream)**: Live webcam processing at `http://127.0.0.1:5000/video_feed` with real MediaPipe facial landmarks drawn on your face.
-  - **Browser Webcam Mode (`getUserMedia`)**: Captures frames in the user's browser and sends them to `/api/process_frame` — works even when deployed to a remote cloud server without a physical camera.
-  - **Recorded Video Analyzer**: Upload `.mp4`, `.avi`, or `.mov` clips to run full frame-by-frame detection and generate a session report.
-- **Blink-Safe Temporal Fatigue Detection**:
-  - **Eye Aspect Ratio (EAR)**, **Mouth Aspect Ratio (MAR)**, **3D Head Pose (Yaw, Pitch, Roll)**, and **PERCLOS**.
-  - Brief closures (`<= 0.35s`) are counted as normal blinks and do **not** trigger drowsiness alarms.
-  - Sustained closure triggers **Drowsiness** (`>= 0.85s`) and **CRITICAL Microsleep** (`>= 1.50s`).
-  - Sustained mouth opening triggers **Yawning**; sustained head rotation or missing face triggers **Distraction**.
-- **7 Full Views + Light/Dark Themes + Collapsible Sidebar**:
-  - Main Monitoring Window, Live Camera & Detection, Detection Settings, Event Logs, Session Summary, Model & Dataset Info, About Project.
-  - Professional **Blue-White Light Mode** (`#FFFFFF`, `#F4F8FC`, `#123B66`, `#2563EB`) and **Automotive Dark Mode** (`#0B1220`, `#111C2E`, `#162338`, `#3B82F6`).
-- **Real Persistence & Reporting**:
-  - Logs genuine events to **SQLite** (`data/safety_events.db`) and **CSV** (`reports/events_log.csv`).
-  - Generates downloadable `.txt`, `.json`, and `.csv` session reports under `reports/sessions/`.
-- **ML Training & Evaluation Pipeline**:
-  - Extracts 37-dim temporal feature windows from labeled videos, trains **Random Forest** or **SVM (RBF)**, evaluates on a held-out split, and displays genuine metrics only after evaluation (defaults honestly to **Rule-Based Baseline** when no trained model exists).
+The browser sends camera frames to the web service for processing. Use HTTPS, get the driver's permission, and do not use the public demo for real driving or fleet monitoring. Render's free service does not retain local event data across restarts.
 
----
+## Run the Windows desktop app
 
-## Running Locally on Windows (`localhost:5000`)
-
-Double-click `run.bat`, or run in PowerShell:
+Install Python 3.11 or 3.12 and run:
 
 ```powershell
-cd C:\Users\deepa\.gemini\antigravity\scratch\driver-fatigue-monitor
-.\.venv\Scripts\python.exe main.py
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python main.py
 ```
 
-Or serve with Waitress (production Windows WSGI):
+The desktop version processes the camera locally. To run the browser version locally, enter `web/`, install `web/requirements.txt`, then start it with `python main.py`. It opens at `http://127.0.0.1:5000`.
 
-```powershell
-.\.venv\Scripts\waitress-serve --host=127.0.0.1 --port=5000 app:app
-```
+## Detection limits
 
-Open **`http://127.0.0.1:5000`** in your browser.
-
----
-
-## Deploying to Cloud / Docker
-
-### Option 1: Docker
-```bash
-docker build -t driver-safety-monitor .
-docker run -p 5000:5000 driver-safety-monitor
-```
-
-### Option 2: Render / Railway / Heroku
-- `Dockerfile`, `render.yaml`, and `Procfile` are included at the project root.
-- On Render, connect this repository as a **Web Service (Docker)** or use `render.yaml` (`healthCheckPath: /health`).
-- Note: Use **Browser Webcam (For Cloud Deployment)** or **Analyze Video File** when accessing a remote HTTPS deployment.
+This is not a certified driver-safety or medical device. It can miss events or raise false alarms. Camera placement, lighting, eyewear, and individual differences affect results. A trained classifier is not included by default, so the app uses a rule-based baseline until a suitable model is trained. Never use it as the only safety measure or to decide that a driver is safe to continue.

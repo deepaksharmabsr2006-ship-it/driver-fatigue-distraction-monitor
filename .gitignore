@@ -5,3 +5,9 @@ data/raw/
 data/processed/
 data/*.db
 reports/
+
+# Web service generated data
+web/data/
+web/reports/
+web/config/settings.json
+web/models/fatigue_classifier.joblib
