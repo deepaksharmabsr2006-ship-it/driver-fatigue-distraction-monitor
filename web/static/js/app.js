@@ -21,6 +21,7 @@
     let isRunning = false;
     let lastAlarmBeepTs = 0;
     let audioCtx = null;
+    const isHosted = !["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
 
     // Elements
     const htmlEl = document.documentElement;
@@ -125,6 +126,7 @@
 
         try {
             if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
             osc.type = "sine";
@@ -143,6 +145,7 @@
         cameraIndexSelect.innerHTML = "<option value='0'>Scanning cameras...</option>";
         try {
             const res = await fetch("/api/cameras");
+            if (!res.ok) throw new Error(`Camera scan failed (${res.status}). Sign in again and retry.`);
             const data = await res.json();
             cameraIndexSelect.innerHTML = "";
             if (!data.cameras || data.cameras.length === 0) {
@@ -159,16 +162,22 @@
                 });
             }
         } catch (err) {
-            cameraIndexSelect.innerHTML = "<option value='0'>Camera 0</option>";
+            cameraIndexSelect.innerHTML = "";
+            const opt = document.createElement("option");
+            opt.value = "0";
+            opt.textContent = `Camera scan unavailable: ${err.message}`;
+            cameraIndexSelect.appendChild(opt);
         }
     }
 
     refreshCamsBtn.addEventListener("click", refreshCameras);
-    captureModeSelect.addEventListener("change", () => {
+    function updateCaptureModeControls() {
         const isLocal = captureModeSelect.value === "local_camera";
         cameraIndexSelect.style.display = isLocal ? "" : "none";
         refreshCamsBtn.style.display = isLocal ? "" : "none";
-    });
+        if (isLocal) refreshCameras();
+    }
+    captureModeSelect.addEventListener("change", updateCaptureModeControls);
 
     // ==================== VIDEO DISPLAY HELPERS ====================
     function showPlaceholder(msg, isError = false) {
@@ -216,6 +225,7 @@
     }
 
     async function startMonitoring() {
+        if (isRunning) return;
         const mode = captureModeSelect.value;
         const camIdx = parseInt(cameraIndexSelect.value || "0", 10);
 
@@ -225,62 +235,87 @@
                 return;
             }
             try {
-                browserStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+                browserStream = await navigator.mediaDevices.getUserMedia({
+                    audio: false,
+                    video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+                });
+                const vid = document.getElementById("browserCamVideo");
+                vid.srcObject = browserStream;
+                await vid.play();
             } catch (err) {
+                stopBrowserStream();
                 showPlaceholder(`Webcam permission denied or unavailable: ${err.message}`, true);
                 return;
             }
         }
 
-        const res = await fetch("/api/monitor/start", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mode, camera_index: camIdx }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-            stopBrowserStream();
-            setRunningButtons(false);
-            showPlaceholder(`CAMERA ERROR: ${data.message || "Unable to open webcam."}`, true);
-            renderPayload(data);
-            return;
-        }
+        try {
+            const res = await fetch("/api/monitor/start", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mode, camera_index: camIdx }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) {
+                stopBrowserStream();
+                setRunningButtons(false);
+                showPlaceholder(`CAMERA ERROR: ${data.message || "Unable to start webcam."}`, true);
+                renderPayload(data);
+                return;
+            }
 
-        setRunningButtons(true);
-        if (mode === "local_camera") {
-            showLiveStream();
-            if (pollTimer) clearInterval(pollTimer);
-            pollTimer = setInterval(pollStatus, 250);
-        } else {
+            setRunningButtons(true);
+            if (mode === "local_camera") {
+                showLiveStream();
+                if (pollTimer) clearInterval(pollTimer);
+                pollTimer = setInterval(pollStatus, 250);
+                return;
+            }
+
+            showPlaceholder("Camera ready. Looking for a face...", false);
             const vid = document.getElementById("browserCamVideo");
-            vid.srcObject = browserStream;
-            await vid.play();
             const canvas = document.getElementById("browserCamCanvas");
             const ctx = canvas.getContext("2d");
             if (browserFrameTimer) clearInterval(browserFrameTimer);
             let busy = false;
+            let hasReportedFrameError = false;
             browserFrameTimer = setInterval(async () => {
                 if (busy || !isRunning || vid.videoWidth === 0) return;
                 busy = true;
                 try {
-                    canvas.width = vid.videoWidth;
-                    canvas.height = vid.videoHeight;
-                    ctx.drawImage(vid, 0, 0);
-                    const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.78));
-                    if (blob) {
-                        const fd = new FormData();
-                        fd.append("frame", blob, "frame.jpg");
-                        const resp = await fetch("/api/process_frame", { method: "POST", body: fd });
-                        if (resp.ok) {
-                            const payload = await resp.json();
-                            if (payload.annotated_frame_b64) showAnnotatedFrameB64(payload.annotated_frame_b64);
-                            renderPayload(payload);
-                        }
+                    const scale = Math.min(1, 640 / vid.videoWidth);
+                    canvas.width = Math.round(vid.videoWidth * scale);
+                    canvas.height = Math.round(vid.videoHeight * scale);
+                    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+                    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
+                    if (!blob) throw new Error("The browser could not prepare a camera frame.");
+
+                    const fd = new FormData();
+                    fd.append("frame", blob, "frame.jpg");
+                    const resp = await fetch("/api/process_frame", { method: "POST", body: fd });
+                    const payload = await resp.json().catch(() => ({}));
+                    if (!resp.ok || payload.error) {
+                        throw new Error(payload.error || `Frame processing failed (${resp.status}).`);
                     }
+                    if (payload.annotated_frame_b64) showAnnotatedFrameB64(payload.annotated_frame_b64);
+                    renderPayload(payload);
+                } catch (err) {
+                    if (hasReportedFrameError) return;
+                    hasReportedFrameError = true;
+                    if (browserFrameTimer) clearInterval(browserFrameTimer);
+                    browserFrameTimer = null;
+                    stopBrowserStream();
+                    setRunningButtons(false);
+                    showPlaceholder(`Camera processing stopped: ${err.message}`, true);
+                    fetch("/api/monitor/stop", { method: "POST" }).catch(() => {});
                 } finally {
                     busy = false;
                 }
-            }, 90);
+            }, 150);
+        } catch (err) {
+            stopBrowserStream();
+            setRunningButtons(false);
+            showPlaceholder(`Unable to contact the monitor service: ${err.message}. Check your sign-in and retry.`, true);
         }
     }
 
@@ -301,12 +336,18 @@
             pollTimer = null;
         }
         stopBrowserStream();
-        const res = await fetch("/api/monitor/stop", { method: "POST" });
-        const data = await res.json();
-        setRunningButtons(false);
-        showPlaceholder("Monitoring stopped. Session report saved — view it in 'Session Summary'.", false);
-        renderPayload(data);
-        if (data.report) loadSessions(data.report.session_id);
+        try {
+            const res = await fetch("/api/monitor/stop", { method: "POST" });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+            setRunningButtons(false);
+            showPlaceholder("Monitoring stopped. View the saved session in Session Summary.", false);
+            renderPayload(data);
+            if (data.report) loadSessions(data.report.session_id);
+        } catch (err) {
+            setRunningButtons(false);
+            showPlaceholder(`Could not stop monitoring cleanly: ${err.message}`, true);
+        }
     }
 
     startBtn.addEventListener("click", startMonitoring);
@@ -316,7 +357,12 @@
 
     testAlarmBtn.addEventListener("click", async () => {
         playBrowserBeep("Drowsy");
-        await fetch("/api/alert/test", { method: "POST" });
+        try {
+            const res = await fetch("/api/alert/test", { method: "POST" });
+            if (!res.ok) throw new Error(`Request failed (${res.status}).`);
+        } catch (err) {
+            document.getElementById("statusReason").textContent = `Test alarm request failed: ${err.message}`;
+        }
     });
 
     async function pollStatus() {
@@ -332,7 +378,14 @@
                 }
                 if (data.error) showPlaceholder(`CAMERA ERROR: ${data.error}`, true);
             }
-        } catch (_) {}
+        } catch (err) {
+            setRunningButtons(false);
+            showPlaceholder(`Live camera connection lost: ${err.message}. Check your sign-in and restart monitoring.`, true);
+            if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+            }
+        }
     }
 
     // ==================== RENDER LIVE PAYLOAD ====================
@@ -729,11 +782,30 @@
     });
 
     // ==================== INITIALIZE ====================
+    if (isHosted) {
+        captureModeSelect.value = "browser_camera";
+        updateCaptureModeControls();
+        document.getElementById("statusReason").textContent =
+            "Hosted mode uses this device's browser camera. Click Start Monitoring and allow camera access when asked.";
+    } else {
+        refreshCameras();
+    }
+
     const savedTheme = localStorage.getItem("sd_theme");
     if (savedTheme) applyTheme(savedTheme);
     const savedCol = localStorage.getItem("sd_sidebar_collapsed");
     if (savedCol === "1") applySidebarCollapsed(true);
 
-    loadSettings();
-    refreshCameras();
+    loadSettings().catch((err) => {
+        document.getElementById("statusReason").textContent =
+            `Could not load app settings: ${err.message}. Check your sign-in and reload.`;
+    });
+
+    window.addEventListener("unhandledrejection", (event) => {
+        const detail = event.reason?.message || String(event.reason || "Unknown error");
+        document.getElementById("statusReason").textContent =
+            `A monitor function failed: ${detail}. Check your sign-in, then try again.`;
+        if (isRunning) showPlaceholder(`Monitor function failed: ${detail}`, true);
+        event.preventDefault();
+    });
 })();
