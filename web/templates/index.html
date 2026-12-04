@@ -111,6 +111,7 @@
                             </div>
                             <div class="video-box">
                                 <img id="mainVideoImg" alt="Live Driver Feed">
+                                <video class="camera-preview" id="mainVideoPreview" autoplay playsinline muted aria-label="Live camera preview"></video>
                                 <div class="video-placeholder" id="mainVideoPlaceholder">
                                     Camera feed inactive.<br>
                                     Click <strong>Start Monitoring</strong> to open your webcam.
@@ -207,6 +208,7 @@
                     <div class="card">
                         <div class="video-box" style="min-height: 440px;">
                             <img id="liveVideoImg" alt="Expanded Live Camera Feed">
+                            <video class="camera-preview" id="liveVideoPreview" autoplay playsinline muted aria-label="Expanded live camera preview"></video>
                             <div class="video-placeholder" id="liveVideoPlaceholder">
                                 Live Camera &amp; Detection ready.<br>Click <strong>Start Monitoring</strong> to open feed.
                             </div>
@@ -412,6 +414,14 @@
                         <input type="text" id="extractFolderInput" placeholder="data/raw/my_dataset" style="min-width:260px;">
                         <button class="btn btn-secondary" id="extractFeaturesBtn">📂 Extract Features from Video Folder</button>
                     </div>
+
+                    <div class="control-group" style="margin-top:12px;">
+                        <input type="file" id="mlVideoFiles" accept=".mp4,.avi,.mov,.mkv" multiple>
+                        <button class="btn btn-secondary" id="uploadAndExtractBtn">Upload Labeled Videos &amp; Extract</button>
+                    </div>
+                    <p class="muted" id="mlUploadMsg" style="line-height:1.6;">
+                        Use staged, consented clips only. Name files alert_*, drowsy_*, or distracted_*. Uploaded clips go to Render for feature extraction and are deleted after extraction.
+                    </p>
                 </div>
 
                 <div class="card">
@@ -477,6 +487,6 @@
     <video id="browserCamVideo" autoplay playsinline muted style="display:none;"></video>
     <canvas id="browserCamCanvas" style="display:none;"></canvas>
 
-    <script src="{{ url_for('static', filename='js/app.js') }}?v=2"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}?v=3"></script>
 </body>
 </html>

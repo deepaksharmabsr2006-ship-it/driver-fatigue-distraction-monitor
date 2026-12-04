@@ -45,6 +45,10 @@
     const mainVideoPlaceholder = document.getElementById("mainVideoPlaceholder");
     const liveVideoImg = document.getElementById("liveVideoImg");
     const liveVideoPlaceholder = document.getElementById("liveVideoPlaceholder");
+    const cameraPreviews = [
+        document.getElementById("mainVideoPreview"),
+        document.getElementById("liveVideoPreview"),
+    ];
 
     // ==================== THEME & SIDEBAR ====================
     function applyTheme(theme) {
@@ -185,6 +189,7 @@
             img.style.display = "none";
             img.removeAttribute("src");
         });
+        cameraPreviews.forEach((video) => { video.style.display = "none"; });
         [mainVideoPlaceholder, liveVideoPlaceholder].forEach((ph) => {
             ph.style.display = "block";
             ph.textContent = msg;
@@ -194,6 +199,7 @@
 
     function showLiveStream() {
         const url = `/video_feed?t=${Date.now()}`;
+        cameraPreviews.forEach((video) => { video.style.display = "none"; });
         [mainVideoImg, liveVideoImg].forEach((img) => {
             img.src = url;
             img.style.display = "block";
@@ -204,12 +210,28 @@
     }
 
     function showAnnotatedFrameB64(b64) {
+        cameraPreviews.forEach((video) => { video.style.display = "none"; });
         [mainVideoImg, liveVideoImg].forEach((img) => {
             img.src = b64;
             img.style.display = "block";
         });
         [mainVideoPlaceholder, liveVideoPlaceholder].forEach((ph) => {
             ph.style.display = "none";
+        });
+    }
+
+    function showBrowserPreview(stream) {
+        [mainVideoImg, liveVideoImg].forEach((img) => {
+            img.style.display = "none";
+            img.removeAttribute("src");
+        });
+        [mainVideoPlaceholder, liveVideoPlaceholder].forEach((placeholder) => {
+            placeholder.style.display = "none";
+        });
+        cameraPreviews.forEach((video) => {
+            video.srcObject = stream;
+            video.style.display = "block";
+            video.play().catch(() => {});
         });
     }
 
@@ -242,6 +264,16 @@
                 const vid = document.getElementById("browserCamVideo");
                 vid.srcObject = browserStream;
                 await vid.play();
+                if (!vid.videoWidth) {
+                    await new Promise((resolve, reject) => {
+                        const timeout = setTimeout(() => reject(new Error("Camera opened but no video frames arrived. Check the camera privacy switch and browser permission.")), 8000);
+                        vid.addEventListener("loadedmetadata", () => {
+                            clearTimeout(timeout);
+                            resolve();
+                        }, { once: true });
+                    });
+                }
+                showBrowserPreview(browserStream);
             } catch (err) {
                 stopBrowserStream();
                 showPlaceholder(`Webcam permission denied or unavailable: ${err.message}`, true);
@@ -272,7 +304,7 @@
                 return;
             }
 
-            showPlaceholder("Camera ready. Looking for a face...", false);
+            document.getElementById("statusReason").textContent = "Camera is live. Waiting for the first analyzed frame...";
             const vid = document.getElementById("browserCamVideo");
             const canvas = document.getElementById("browserCamCanvas");
             const ctx = canvas.getContext("2d");
@@ -328,6 +360,12 @@
             browserStream.getTracks().forEach((t) => t.stop());
             browserStream = null;
         }
+        const sourceVideo = document.getElementById("browserCamVideo");
+        if (sourceVideo) {
+            sourceVideo.pause();
+            sourceVideo.srcObject = null;
+        }
+        cameraPreviews.forEach((video) => { video.srcObject = null; });
     }
 
     async function stopMonitoring() {
@@ -717,7 +755,7 @@
                 `Trained ML Classifier Loaded: ${data.model_info.model_type} | Trained: ${data.model_info.trained_at} | Classes: [${(data.model_info.class_names || []).join(", ")}]`;
         } else {
             document.getElementById("mlModelStatus").textContent =
-                "Trained ML Classifier: Not Present — Application is running on the verified Rule-Based Temporal Baseline.";
+                "Optional SVM/Random Forest: Not trained yet. Live detection uses the built-in facial-geometry rules. Upload labeled clips above to train a real classifier.";
         }
 
         const ds = data.dataset_status || {};
@@ -753,6 +791,37 @@
 
     document.getElementById("refreshMlBtn").addEventListener("click", loadMlStatus);
 
+    document.getElementById("uploadAndExtractBtn").addEventListener("click", async () => {
+        const input = document.getElementById("mlVideoFiles");
+        const msg = document.getElementById("mlUploadMsg");
+        const files = Array.from(input.files || []);
+        if (!files.length) {
+            msg.textContent = "Choose labeled MP4, AVI, MOV, or MKV clips first.";
+            return;
+        }
+        msg.textContent = "Uploading labeled clips...";
+        const form = new FormData();
+        files.forEach((file) => form.append("videos", file, file.name));
+        try {
+            const uploaded = await fetch("/api/ml/upload-videos", { method: "POST", body: form });
+            const uploadData = await uploaded.json();
+            if (!uploaded.ok || !uploadData.ok) throw new Error(uploadData.error || `Upload failed (${uploaded.status}).`);
+
+            msg.textContent = `Saved ${uploadData.files_saved} clip(s). Extracting face and motion features now...`;
+            const extracted = await fetch("/api/ml/extract", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ folder: uploadData.folder }),
+            });
+            const extractData = await extracted.json();
+            if (!extracted.ok || !extractData.ok) throw new Error(extractData.error || `Feature extraction failed (${extracted.status}).`);
+            msg.textContent = `Extracted ${extractData.windows_extracted} real feature windows from ${uploadData.files_saved} clip(s). Choose SVM or Random Forest and train.`;
+            await loadMlStatus();
+        } catch (err) {
+            msg.textContent = `Dataset upload failed: ${err.message}`;
+        }
+    });
+
     document.getElementById("extractFeaturesBtn").addEventListener("click", async () => {
         const folder = document.getElementById("extractFolderInput").value.trim();
         const msgEl = document.getElementById("mlTrainMsg");
@@ -786,7 +855,7 @@
         captureModeSelect.value = "browser_camera";
         updateCaptureModeControls();
         document.getElementById("statusReason").textContent =
-            "Hosted mode uses this device's browser camera. Click Start Monitoring and allow camera access when asked.";
+            "Hosted mode uses this device's browser camera and sends frames to Render for processing. Click Start Monitoring and allow camera access when asked.";
     } else {
         refreshCameras();
     }

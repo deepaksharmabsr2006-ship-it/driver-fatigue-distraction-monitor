@@ -15,6 +15,8 @@ import json
 import os
 import tempfile
 import time
+import shutil
+import uuid
 from dataclasses import asdict
 from pathlib import Path
 
@@ -27,6 +29,7 @@ from flask import (
     send_file,
     stream_with_context,
 )
+from werkzeug.utils import secure_filename
 
 from src.ml_pipeline import (
     extract_features_from_video_folder,
@@ -289,12 +292,17 @@ def api_ml_extract():
     folder = str(data.get("folder", "")).strip()
     if not folder:
         return jsonify({"ok": False, "error": "Provide a folder path under data/raw/"}), 400
+    raw_root = (PROJECT_ROOT / "data" / "raw").resolve()
     vdir = Path(folder)
     if not vdir.is_absolute():
         vdir = PROJECT_ROOT / vdir
+    vdir = vdir.resolve()
+    if vdir != raw_root and raw_root not in vdir.parents:
+        return jsonify({"ok": False, "error": "Dataset folder must be inside data/raw/."}), 400
     if not vdir.is_dir():
         return jsonify({"ok": False, "error": f"Folder not found: {vdir}"}), 400
 
+    uploaded_temp_folder = vdir.name.startswith("web_upload_")
     try:
         feats_path, _labels_path, count = extract_features_from_video_folder(
             vdir,
@@ -304,6 +312,70 @@ def api_ml_extract():
         )
         return jsonify({"ok": True, "windows_extracted": count, "features_path": str(feats_path)})
     except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    finally:
+        if uploaded_temp_folder:
+            shutil.rmtree(vdir, ignore_errors=True)
+
+
+@app.route("/api/ml/upload-videos", methods=["POST"])
+def api_ml_upload_videos():
+    """Store genuinely labeled video clips so the hosted ML workflow can train on user data."""
+    uploads = [f for f in request.files.getlist("videos") if f and f.filename]
+    if not uploads:
+        return jsonify({"ok": False, "error": "Choose labeled video files to upload."}), 400
+    if len(uploads) > 30:
+        return jsonify({"ok": False, "error": "Upload up to 30 videos at a time."}), 400
+
+    aliases = {
+        "alert": "alert", "normal": "alert", "awake": "alert",
+        "drowsy": "drowsy", "fatigue": "drowsy", "sleepy": "drowsy", "yawn": "drowsy",
+        "distracted": "distracted", "phone": "distracted", "inattentive": "distracted",
+    }
+    allowed_ext = {".mp4", ".avi", ".mov", ".mkv"}
+    raw_root = PROJECT_ROOT / "data" / "raw"
+    upload_dir = raw_root / f"web_upload_{uuid.uuid4().hex[:12]}"
+    upload_dir.mkdir(parents=True, exist_ok=False)
+    total_bytes = 0
+    saved_classes = set()
+
+    try:
+        for index, uploaded in enumerate(uploads, start=1):
+            safe_name = secure_filename(uploaded.filename)
+            suffix = Path(safe_name).suffix.lower()
+            prefix = Path(safe_name).stem.split("_", 1)[0].lower()
+            if suffix not in allowed_ext:
+                raise ValueError(f"Unsupported file type for {safe_name}. Use MP4, AVI, MOV, or MKV.")
+            if prefix not in aliases:
+                raise ValueError(
+                    f"Name each clip with a label prefix: alert_, drowsy_, or distracted_ (received {safe_name})."
+                )
+
+            label = aliases[prefix]
+            destination = upload_dir / f"{label}_{index:03d}{suffix}"
+            file_bytes = 0
+            with destination.open("wb") as output:
+                while True:
+                    chunk = uploaded.stream.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    file_bytes += len(chunk)
+                    total_bytes += len(chunk)
+                    if file_bytes > 40 * 1024 * 1024 or total_bytes > 150 * 1024 * 1024:
+                        raise ValueError("Each video must be under 40 MB and the upload under 150 MB.")
+                    output.write(chunk)
+            if file_bytes == 0:
+                raise ValueError(f"The uploaded video {safe_name} is empty.")
+            saved_classes.add(label)
+
+        return jsonify({
+            "ok": True,
+            "folder": str(upload_dir.relative_to(PROJECT_ROOT)),
+            "files_saved": len(uploads),
+            "classes": sorted(saved_classes),
+        })
+    except Exception as exc:
+        shutil.rmtree(upload_dir, ignore_errors=True)
         return jsonify({"ok": False, "error": str(exc)}), 400
 
 
