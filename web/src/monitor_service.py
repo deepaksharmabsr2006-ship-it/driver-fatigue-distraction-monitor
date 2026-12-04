@@ -275,7 +275,7 @@ class MonitorService:
 
         jpeg_bytes: Optional[bytes] = None
         if encode_jpeg:
-            ok_enc, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+            ok_enc, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 68])
             if ok_enc:
                 jpeg_bytes = buf.tobytes()
                 with self._lock:
